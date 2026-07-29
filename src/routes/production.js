@@ -68,6 +68,13 @@ router.post('/batch', requireAuth, async (req, res) => {
 
   const logs = await ProductionLog.insertMany(docs);
 
+  // Mirror each entry onto the cooking-status board, same as the singular POST / route.
+  await Promise.all(entries.map((entry) => CookingItem.findOneAndUpdate(
+    { station, shift, dish: entry.dish, meal: entry.meal },
+    { $set: { section: entry.section, qty: entry.qty, unit: entry.unit, status: entry.status } },
+    { upsert: true, setDefaultsOnInsert: true }
+  )));
+
   res.status(201).json(logs);
 });
 
