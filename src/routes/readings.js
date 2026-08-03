@@ -34,11 +34,18 @@ router.get('/', requireAuth, requireRole('incharge'), async (req, res) => {
   const { station, date = todayStr() } = req.query;
   if (!station) return res.status(400).json({ error: 'station query param is required' });
 
+  const monthStart = `${date.slice(0, 7)}-01`;
   const result = {};
   for (const type of TYPES) {
     const current = await MeterReading.findOne({ station, type, date });
     const previous = await MeterReading.findOne({ station, type, date: { $lt: date } }).sort({ date: -1 });
-    result[type] = { value: current ? current.value : null, prev: previous ? previous.value : null };
+    const filledThisMonth = await MeterReading.exists({ station, type, date: { $gte: monthStart, $lte: date } });
+    result[type] = {
+      value: current ? current.value : null,
+      prev: previous ? previous.value : null,
+      filledThisMonth: !!filledThisMonth,
+      filledToday: !!current
+    };
   }
   res.json(result);
 });
