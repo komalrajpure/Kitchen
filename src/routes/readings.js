@@ -43,8 +43,7 @@ router.get('/', requireAuth, requireRole('incharge'), async (req, res) => {
     result[type] = {
       value: current ? current.value : null,
       prev: previous ? previous.value : null,
-      filledThisMonth: !!filledThisMonth,
-      filledToday: !!current
+      filledThisMonth: !!filledThisMonth
     };
   }
   res.json(result);
