@@ -9,19 +9,21 @@ const TYPES = ['lpg', 'water', 'power'];
 
 // Meter readings are cumulative (like an odometer), so a period's total is the
 // difference between the last reading on/before its end and the last reading
-// on/before the previous period's end.
+// on/before the previous period's end. Before the very first reading ever
+// logged, the meter is treated as having started at 0, so that first reading
+// shows up as that period's total instead of being blank for lack of a prior.
 function bucketize(readings, from, to, bucket) {
   if (!readings.length) return [];
 
   const keys = enumerateBucketKeys(from, to, bucket);
   const before = readings.filter((r) => r.date < from);
-  let prevBoundaryValue = before.length ? before[before.length - 1].value : null;
+  let prevBoundaryValue = before.length ? before[before.length - 1].value : 0;
 
   return keys.map((key) => {
     const end = bucketEndDate(key, bucket, to);
     const upTo = readings.filter((r) => r.date <= end);
     const boundaryValue = upTo.length ? upTo[upTo.length - 1].value : null;
-    const total = (boundaryValue != null && prevBoundaryValue != null)
+    const total = boundaryValue != null
       ? Math.round((boundaryValue - prevBoundaryValue) * 100) / 100
       : null;
     if (boundaryValue != null) prevBoundaryValue = boundaryValue;
