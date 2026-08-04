@@ -5,32 +5,27 @@ const { requireAuth } = require('../middleware/auth');
 const router = express.Router();
 
 const MEALS = ['Breakfast', 'Lunch', 'Dinner'];
-const VALID_TYPES = ['dishes', 'routes'];
-const MEAL_SCOPED_TYPES = ['dishes'];
+const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+const VALID_TYPES = ['routes'];
 
 const DEFAULT_DISHES = ['Rice', 'Dal', 'Roti', 'Sabzi', 'Curd'];
 
+// On rollout, every day starts with every default dish selected for every
+// meal, so Production Log's "today's menu" isn't suddenly empty until
+// someone customizes the weekly menu.
+function defaultMealMenu() {
+  const selected = {};
+  for (const d of DAYS) selected[d] = [...DEFAULT_DISHES];
+  return { fixed: [], pool: [...DEFAULT_DISHES], selected };
+}
+
 const DEFAULTS = {
-  dishes: { Breakfast: [...DEFAULT_DISHES], Lunch: [...DEFAULT_DISHES], Dinner: [...DEFAULT_DISHES] },
+  weeklyMenu: { Breakfast: defaultMealMenu(), Lunch: defaultMealMenu(), Dinner: defaultMealMenu() },
   routes: ['Main Dining Hall', 'South Hall', 'River Campus', 'Take-away Counter']
 };
 
-function isEmptyMealMap(v) {
-  return !v || MEALS.every((m) => !Array.isArray(v[m]) || v[m].length === 0);
-}
-
-// Older docs stored dishes as one flat array shared across meals.
-// Migrate in place by copying that list into every meal so nothing disappears.
-function migrateLegacyShape(doc, type) {
-  const raw = doc[type];
-  if (Array.isArray(raw)) {
-    const migrated = {};
-    for (const m of MEALS) migrated[m] = raw.slice();
-    doc[type] = migrated;
-    doc.markModified(type);
-    return true;
-  }
-  return false;
+function isEmptyWeeklyMenu(v) {
+  return !v || MEALS.every((m) => !v[m] || (!v[m].fixed?.length && !v[m].pool?.length));
 }
 
 // Global settings doc is a singleton — there's only ever one, shared across the kitchen.
@@ -38,79 +33,143 @@ async function getOrSeedSettings() {
   let settings = await Settings.findOne();
   if (!settings) return Settings.create(DEFAULTS);
 
-  let changed = false;
-  for (const type of MEAL_SCOPED_TYPES) {
-    if (migrateLegacyShape(settings, type)) changed = true;
-  }
-
   const seed = {};
-  for (const type of MEAL_SCOPED_TYPES) {
-    if (isEmptyMealMap(settings[type])) seed[type] = DEFAULTS[type];
-  }
+  if (isEmptyWeeklyMenu(settings.weeklyMenu)) seed.weeklyMenu = DEFAULTS.weeklyMenu;
   if (!settings.routes || !settings.routes.length) seed.routes = DEFAULTS.routes;
 
   if (Object.keys(seed).length) {
     Object.assign(settings, seed);
-    changed = true;
+    await settings.save();
   }
-  if (changed) await settings.save();
   return settings;
 }
 
-function getList(settings, type, meal) {
-  return MEAL_SCOPED_TYPES.includes(type) ? settings[type][meal] : settings[type];
+function requireMeal(req, res) {
+  const { meal } = req.params;
+  if (!MEALS.includes(meal)) {
+    res.status(400).json({ error: `meal must be one of ${MEALS.join(', ')}` });
+    return null;
+  }
+  return meal;
 }
 
 // GET /api/settings/lists — seeds sensible defaults on first read if empty
 router.get('/lists', requireAuth, async (req, res) => {
   const settings = await getOrSeedSettings();
-  res.json({ dishes: settings.dishes, routes: settings.routes });
+  res.json({ weeklyMenu: settings.weeklyMenu, routes: settings.routes });
 });
 
-// POST /api/settings/lists/:type  { value, meal? } — push, skipping case-insensitive duplicates
-// meal is required for dishes (Breakfast/Lunch/Dinner), ignored for routes
-router.post('/lists/:type', requireAuth, async (req, res) => {
-  const { type } = req.params;
-  const { value, meal } = req.body;
-  if (!VALID_TYPES.includes(type)) {
-    return res.status(400).json({ error: `type must be one of ${VALID_TYPES.join(', ')}` });
-  }
+// POST /api/settings/weekly-menu/:meal/fixed  { value } — dish always served every day
+router.post('/weekly-menu/:meal/fixed', requireAuth, async (req, res) => {
+  const meal = requireMeal(req, res); if (!meal) return;
+  const { value } = req.body;
   if (!value || typeof value !== 'string' || !value.trim()) {
     return res.status(400).json({ error: 'value is required' });
-  }
-  if (MEAL_SCOPED_TYPES.includes(type) && !MEALS.includes(meal)) {
-    return res.status(400).json({ error: `meal must be one of ${MEALS.join(', ')}` });
   }
 
   const settings = await getOrSeedSettings();
   const trimmed = value.trim();
-  const list = getList(settings, type, meal);
-  const exists = list.some((v) => v.toLowerCase() === trimmed.toLowerCase());
-  if (!exists) {
+  const list = settings.weeklyMenu[meal].fixed;
+  if (!list.some((v) => v.toLowerCase() === trimmed.toLowerCase())) {
     list.push(trimmed);
-    if (MEAL_SCOPED_TYPES.includes(type)) settings.markModified(type);
+    settings.markModified('weeklyMenu');
+    await settings.save();
+  }
+  res.status(201).json({ weeklyMenu: settings.weeklyMenu });
+});
+
+// DELETE /api/settings/weekly-menu/:meal/fixed/:value
+router.delete('/weekly-menu/:meal/fixed/:value', requireAuth, async (req, res) => {
+  const meal = requireMeal(req, res); if (!meal) return;
+  const { value } = req.params;
+
+  const settings = await getOrSeedSettings();
+  const menu = settings.weeklyMenu[meal];
+  menu.fixed = menu.fixed.filter((v) => v.toLowerCase() !== value.toLowerCase());
+  settings.markModified('weeklyMenu');
+  await settings.save();
+  res.json({ weeklyMenu: settings.weeklyMenu });
+});
+
+// POST /api/settings/weekly-menu/:meal/pool  { value } — a selectable option, not yet assigned to any day
+router.post('/weekly-menu/:meal/pool', requireAuth, async (req, res) => {
+  const meal = requireMeal(req, res); if (!meal) return;
+  const { value } = req.body;
+  if (!value || typeof value !== 'string' || !value.trim()) {
+    return res.status(400).json({ error: 'value is required' });
+  }
+
+  const settings = await getOrSeedSettings();
+  const trimmed = value.trim();
+  const list = settings.weeklyMenu[meal].pool;
+  if (!list.some((v) => v.toLowerCase() === trimmed.toLowerCase())) {
+    list.push(trimmed);
+    settings.markModified('weeklyMenu');
+    await settings.save();
+  }
+  res.status(201).json({ weeklyMenu: settings.weeklyMenu });
+});
+
+// DELETE /api/settings/weekly-menu/:meal/pool/:value — also drops it from every day's selection
+router.delete('/weekly-menu/:meal/pool/:value', requireAuth, async (req, res) => {
+  const meal = requireMeal(req, res); if (!meal) return;
+  const { value } = req.params;
+  const lower = value.toLowerCase();
+
+  const settings = await getOrSeedSettings();
+  const menu = settings.weeklyMenu[meal];
+  menu.pool = menu.pool.filter((v) => v.toLowerCase() !== lower);
+  for (const d of DAYS) menu.selected[d] = menu.selected[d].filter((v) => v.toLowerCase() !== lower);
+  settings.markModified('weeklyMenu');
+  await settings.save();
+  res.json({ weeklyMenu: settings.weeklyMenu });
+});
+
+// PATCH /api/settings/weekly-menu/:meal/selected/:day  { value, on } — toggle a pool dish on/off for one day
+router.patch('/weekly-menu/:meal/selected/:day', requireAuth, async (req, res) => {
+  const meal = requireMeal(req, res); if (!meal) return;
+  const { day } = req.params;
+  const { value, on } = req.body;
+  if (!DAYS.includes(day)) return res.status(400).json({ error: `day must be one of ${DAYS.join(', ')}` });
+  if (!value || typeof value !== 'string') return res.status(400).json({ error: 'value is required' });
+
+  const settings = await getOrSeedSettings();
+  const menu = settings.weeklyMenu[meal];
+  const already = menu.selected[day].some((v) => v.toLowerCase() === value.toLowerCase());
+  if (on && !already) menu.selected[day].push(value);
+  else if (!on && already) menu.selected[day] = menu.selected[day].filter((v) => v.toLowerCase() !== value.toLowerCase());
+  settings.markModified('weeklyMenu');
+  await settings.save();
+  res.json({ weeklyMenu: settings.weeklyMenu });
+});
+
+// POST /api/settings/lists/:type  { value } — routes only (dishes now live under /weekly-menu)
+router.post('/lists/:type', requireAuth, async (req, res) => {
+  const { type } = req.params;
+  const { value } = req.body;
+  if (!VALID_TYPES.includes(type)) return res.status(400).json({ error: `type must be one of ${VALID_TYPES.join(', ')}` });
+  if (!value || typeof value !== 'string' || !value.trim()) return res.status(400).json({ error: 'value is required' });
+
+  const settings = await getOrSeedSettings();
+  const trimmed = value.trim();
+  const exists = settings[type].some((v) => v.toLowerCase() === trimmed.toLowerCase());
+  if (!exists) {
+    settings[type].push(trimmed);
     await settings.save();
   }
   res.status(201).json({ [type]: settings[type] });
 });
 
-// PATCH /api/settings/lists/:type/:value  { value: newValue, meal? } — rename in place
+// PATCH /api/settings/lists/:type/:value  { value: newValue } — rename in place, routes only
 router.patch('/lists/:type/:value', requireAuth, async (req, res) => {
   const { type, value } = req.params;
-  const { value: newValue, meal } = req.body;
-  if (!VALID_TYPES.includes(type)) {
-    return res.status(400).json({ error: `type must be one of ${VALID_TYPES.join(', ')}` });
-  }
-  if (!newValue || typeof newValue !== 'string' || !newValue.trim()) {
-    return res.status(400).json({ error: 'value is required' });
-  }
-  if (MEAL_SCOPED_TYPES.includes(type) && !MEALS.includes(meal)) {
-    return res.status(400).json({ error: `meal must be one of ${MEALS.join(', ')}` });
-  }
+  const { value: newValue } = req.body;
+  if (!VALID_TYPES.includes(type)) return res.status(400).json({ error: `type must be one of ${VALID_TYPES.join(', ')}` });
+  if (!newValue || typeof newValue !== 'string' || !newValue.trim()) return res.status(400).json({ error: 'value is required' });
 
   const settings = await getOrSeedSettings();
   const trimmed = newValue.trim();
-  const list = getList(settings, type, meal);
+  const list = settings[type];
   const idx = list.findIndex((v) => v.toLowerCase() === value.toLowerCase());
   if (idx === -1) return res.status(404).json({ error: `${value} not found` });
 
@@ -118,29 +177,17 @@ router.patch('/lists/:type/:value', requireAuth, async (req, res) => {
   if (dupe) return res.status(409).json({ error: `${trimmed} already exists` });
 
   list[idx] = trimmed;
-  if (MEAL_SCOPED_TYPES.includes(type)) settings.markModified(type);
   await settings.save();
   res.json({ [type]: settings[type] });
 });
 
-// DELETE /api/settings/lists/:type/:value?meal=Breakfast — remove case-insensitively
+// DELETE /api/settings/lists/:type/:value — routes only
 router.delete('/lists/:type/:value', requireAuth, async (req, res) => {
   const { type, value } = req.params;
-  const { meal } = req.query;
-  if (!VALID_TYPES.includes(type)) {
-    return res.status(400).json({ error: `type must be one of ${VALID_TYPES.join(', ')}` });
-  }
-  if (MEAL_SCOPED_TYPES.includes(type) && !MEALS.includes(meal)) {
-    return res.status(400).json({ error: `meal must be one of ${MEALS.join(', ')}` });
-  }
+  if (!VALID_TYPES.includes(type)) return res.status(400).json({ error: `type must be one of ${VALID_TYPES.join(', ')}` });
 
   const settings = await getOrSeedSettings();
-  if (MEAL_SCOPED_TYPES.includes(type)) {
-    settings[type][meal] = settings[type][meal].filter((v) => v.toLowerCase() !== value.toLowerCase());
-    settings.markModified(type);
-  } else {
-    settings[type] = settings[type].filter((v) => v.toLowerCase() !== value.toLowerCase());
-  }
+  settings[type] = settings[type].filter((v) => v.toLowerCase() !== value.toLowerCase());
   await settings.save();
   res.json({ [type]: settings[type] });
 });
