@@ -6,7 +6,7 @@ const mealCountSchema = new mongoose.Schema({
   date: { type: String, required: true }, // 'YYYY-MM-DD'
   key: { type: String, required: true },
   label: { type: String, required: true },
-  dish: { type: String, required: true },
+  dish: { type: String, default: '' },
   count: { type: Number, required: true, default: 0, min: 0 }
 }, { timestamps: true });
 
