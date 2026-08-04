@@ -68,6 +68,7 @@ router.patch('/:type/:date/:idx', requireAuth, async (req, res) => {
   if (!checklist.items[i]) return res.status(400).json({ error: 'Item index out of range' });
 
   checklist.items[i].done = !checklist.items[i].done;
+  checklist.items[i].doneBy = checklist.items[i].done ? req.user.name : '';
   await checklist.save();
   res.json(checklist);
 });

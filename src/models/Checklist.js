@@ -2,7 +2,8 @@ const mongoose = require('mongoose');
 
 const itemSchema = new mongoose.Schema({
   t: { type: String, required: true },
-  done: { type: Boolean, default: false }
+  done: { type: Boolean, default: false },
+  doneBy: { type: String, default: '' }
 }, { _id: false });
 
 const checklistSchema = new mongoose.Schema({
