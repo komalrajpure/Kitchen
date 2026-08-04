@@ -5,15 +5,13 @@ const { requireAuth } = require('../middleware/auth');
 const router = express.Router();
 
 const MEALS = ['Breakfast', 'Lunch', 'Dinner'];
-const VALID_TYPES = ['dishes', 'sections', 'routes'];
-const MEAL_SCOPED_TYPES = ['dishes', 'sections'];
+const VALID_TYPES = ['dishes', 'routes'];
+const MEAL_SCOPED_TYPES = ['dishes'];
 
 const DEFAULT_DISHES = ['Rice', 'Dal', 'Roti', 'Sabzi', 'Curd'];
-const DEFAULT_SECTIONS = ['Grains', 'Curries', 'Breads', 'Salads', 'Desserts'];
 
 const DEFAULTS = {
   dishes: { Breakfast: [...DEFAULT_DISHES], Lunch: [...DEFAULT_DISHES], Dinner: [...DEFAULT_DISHES] },
-  sections: { Breakfast: [...DEFAULT_SECTIONS], Lunch: [...DEFAULT_SECTIONS], Dinner: [...DEFAULT_SECTIONS] },
   routes: ['Main Dining Hall', 'South Hall', 'River Campus', 'Take-away Counter']
 };
 
@@ -21,7 +19,7 @@ function isEmptyMealMap(v) {
   return !v || MEALS.every((m) => !Array.isArray(v[m]) || v[m].length === 0);
 }
 
-// Older docs stored dishes/sections as one flat array shared across meals.
+// Older docs stored dishes as one flat array shared across meals.
 // Migrate in place by copying that list into every meal so nothing disappears.
 function migrateLegacyShape(doc, type) {
   const raw = doc[type];
@@ -66,11 +64,11 @@ function getList(settings, type, meal) {
 // GET /api/settings/lists — seeds sensible defaults on first read if empty
 router.get('/lists', requireAuth, async (req, res) => {
   const settings = await getOrSeedSettings();
-  res.json({ dishes: settings.dishes, sections: settings.sections, routes: settings.routes });
+  res.json({ dishes: settings.dishes, routes: settings.routes });
 });
 
 // POST /api/settings/lists/:type  { value, meal? } — push, skipping case-insensitive duplicates
-// meal is required for dishes/sections (Breakfast/Lunch/Dinner), ignored for routes
+// meal is required for dishes (Breakfast/Lunch/Dinner), ignored for routes
 router.post('/lists/:type', requireAuth, async (req, res) => {
   const { type } = req.params;
   const { value, meal } = req.body;

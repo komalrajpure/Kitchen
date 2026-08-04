@@ -5,7 +5,7 @@ const productionLogSchema = new mongoose.Schema({
   shift: { type: String, enum: ['Breakfast', 'Lunch', 'Dinner'], required: true },
   dish: { type: String, required: true },
   meal: { type: String, enum: ['Breakfast', 'Lunch', 'Dinner'], required: true },
-  section: { type: String, required: true },
+  section: { type: String, default: '' },
   counter: { type: String, default: '' },
   qty: { type: Number, required: true, min: 0 },
   unit: { type: String, enum: ['kg', 'L', 'pcs'], required: true },

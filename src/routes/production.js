@@ -19,9 +19,9 @@ router.get('/', requireAuth, async (req, res) => {
 
 // POST /api/production  { station, shift, dish, meal, section, counter, qty, unit, status, cook, vols }
 router.post('/', requireAuth, async (req, res) => {
-  const { station, shift, dish, meal, section, counter = '', qty, unit, status, cook = '', vols = 0 } = req.body;
-  if (!station || !shift || !dish || !meal || !section || !qty || !unit || !status) {
-    return res.status(400).json({ error: 'station, shift, dish, meal, section, qty, unit, status are required' });
+  const { station, shift, dish, meal, section = '', counter = '', qty, unit, status, cook = '', vols = 0 } = req.body;
+  if (!station || !shift || !dish || !meal || !qty || !unit || !status) {
+    return res.status(400).json({ error: 'station, shift, dish, meal, qty, unit, status are required' });
   }
 
   const log = await ProductionLog.create({
@@ -57,7 +57,7 @@ router.post('/batch', requireAuth, async (req, res) => {
     shift,
     dish: entry.dish,
     meal: entry.meal,
-    section: entry.section,
+    section: entry.section || '',
     counter: entry.counter || '',
     qty: entry.qty,
     unit: entry.unit,
@@ -72,7 +72,7 @@ router.post('/batch', requireAuth, async (req, res) => {
   // Mirror each entry onto the cooking-status board, same as the singular POST / route.
   await Promise.all(entries.map((entry) => CookingItem.findOneAndUpdate(
     { station, shift, dish: entry.dish, meal: entry.meal, counter: entry.counter || '' },
-    { $set: { section: entry.section, qty: entry.qty, unit: entry.unit, status: entry.status } },
+    { $set: { section: entry.section || '', qty: entry.qty, unit: entry.unit, status: entry.status } },
     { upsert: true, setDefaultsOnInsert: true }
   )));
 
