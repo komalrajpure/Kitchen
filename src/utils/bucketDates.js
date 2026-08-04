@@ -1,4 +1,4 @@
-// Shared day/month/year bucketing helpers for history endpoints (readings, remaining food).
+// Shared day/month/year bucketing helpers for history endpoints (readings, meals).
 const BUCKETS = ['day', 'month', 'year'];
 
 function dateUTC(str) {
