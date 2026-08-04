@@ -9,7 +9,7 @@ const productionLogSchema = new mongoose.Schema({
   counter: { type: String, default: '' },
   qty: { type: Number, required: true, min: 0 },
   unit: { type: String, enum: ['kg', 'L', 'pcs'], required: true },
-  status: { type: String, enum: ['Prepping', 'Cooking', 'Ready', 'Served'], required: true },
+  status: { type: String, enum: ['Prepping', 'Cooking', 'Ready', 'Served'] },
   cook: { type: String, default: '' },
   vols: { type: Number, default: 0, min: 0 },
   loggedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }

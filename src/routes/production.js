@@ -1,6 +1,5 @@
 const express = require('express');
 const ProductionLog = require('../models/ProductionLog');
-const CookingItem = require('../models/CookingItem');
 const { requireAuth } = require('../middleware/auth');
 const { dayRange, todayStr } = require('../utils/dayRange');
 
@@ -17,28 +16,21 @@ router.get('/', requireAuth, async (req, res) => {
   res.json(logs);
 });
 
-// POST /api/production  { station, shift, dish, meal, section, counter, qty, unit, status, cook, vols }
+// POST /api/production  { station, shift, dish, meal, section, counter, qty, unit, cook, vols }
 router.post('/', requireAuth, async (req, res) => {
-  const { station, shift, dish, meal, section = '', counter = '', qty, unit, status, cook = '', vols = 0 } = req.body;
-  if (!station || !shift || !dish || !meal || !qty || !unit || !status) {
-    return res.status(400).json({ error: 'station, shift, dish, meal, qty, unit, status are required' });
+  const { station, shift, dish, meal, section = '', counter = '', qty, unit, cook = '', vols = 0 } = req.body;
+  if (!station || !shift || !dish || !meal || !qty || !unit) {
+    return res.status(400).json({ error: 'station, shift, dish, meal, qty, unit are required' });
   }
 
   const log = await ProductionLog.create({
-    station, shift, dish, meal, section, counter, qty, unit, status, cook, vols, loggedBy: req.user.id
+    station, shift, dish, meal, section, counter, qty, unit, cook, vols, loggedBy: req.user.id
   });
 
-  // Mirror the frontend's saveProduction: upsert the matching cooking-status board entry.
-  const cookingItem = await CookingItem.findOneAndUpdate(
-    { station, shift, dish, meal, counter },
-    { $set: { section, qty, unit, status } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
-  );
-
-  res.status(201).json({ log, cookingItem });
+  res.status(201).json(log);
 });
 
-// POST /api/production/batch  { station, shift, entries: [{ dish, meal, section, counter, qty, unit, status, cook, vols }, ...] }
+// POST /api/production/batch  { station, shift, entries: [{ dish, meal, section, counter, qty, unit, cook, vols }, ...] }
 router.post('/batch', requireAuth, async (req, res) => {
   const { station, shift, entries } = req.body;
   if (!station || !shift || !Array.isArray(entries) || entries.length === 0) {
@@ -61,21 +53,12 @@ router.post('/batch', requireAuth, async (req, res) => {
     counter: entry.counter || '',
     qty: entry.qty,
     unit: entry.unit,
-    status: entry.status,
     cook: entry.cook || '',
     vols: entry.vols || 0,
     loggedBy: req.user.id
   }));
 
   const logs = await ProductionLog.insertMany(docs);
-
-  // Mirror each entry onto the cooking-status board, same as the singular POST / route.
-  await Promise.all(entries.map((entry) => CookingItem.findOneAndUpdate(
-    { station, shift, dish: entry.dish, meal: entry.meal, counter: entry.counter || '' },
-    { $set: { section: entry.section || '', qty: entry.qty, unit: entry.unit, status: entry.status } },
-    { upsert: true, setDefaultsOnInsert: true }
-  )));
-
   res.status(201).json(logs);
 });
 
