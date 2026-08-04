@@ -62,4 +62,41 @@ router.post('/batch', requireAuth, async (req, res) => {
   res.status(201).json(logs);
 });
 
+// PATCH /api/production/:id  { qty?, unit?, cook?, vols? } — correct a previously logged entry
+router.patch('/:id', requireAuth, async (req, res) => {
+  try {
+    const { qty, unit, cook, vols } = req.body;
+    if (qty == null && unit == null && cook == null && vols == null) {
+      return res.status(400).json({ error: 'qty, unit, cook, or vols is required' });
+    }
+
+    const log = await ProductionLog.findById(req.params.id);
+    if (!log) return res.status(404).json({ error: 'Production log entry not found' });
+
+    if (qty != null) log.qty = qty;
+    if (unit != null) log.unit = unit;
+    if (cook != null) log.cook = cook;
+    if (vols != null) log.vols = vols;
+    await log.save();
+    res.json(log);
+  } catch (err) {
+    if (err.name === 'CastError') return res.status(400).json({ error: 'Invalid entry id' });
+    console.error(err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
+// DELETE /api/production/:id
+router.delete('/:id', requireAuth, async (req, res) => {
+  try {
+    const log = await ProductionLog.findByIdAndDelete(req.params.id);
+    if (!log) return res.status(404).json({ error: 'Production log entry not found' });
+    res.json({ ok: true });
+  } catch (err) {
+    if (err.name === 'CastError') return res.status(400).json({ error: 'Invalid entry id' });
+    console.error(err);
+    res.status(500).json({ error: 'Internal server error' });
+  }
+});
+
 module.exports = router;
